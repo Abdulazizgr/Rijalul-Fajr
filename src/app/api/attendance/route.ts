@@ -3,8 +3,6 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { getTodayCampaignDate, recalculateUserStreak } from "@/lib/attendance";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(request: Request) {
   try {
     const user = await getCurrentUser();

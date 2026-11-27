@@ -1,0 +1,210 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(uuid())
+  phone           String    @unique
+  email           String?   @unique
+  passwordHash    String
+  displayName     String
+  fullName        String
+  role            String    @default("MEMBER") // SUPER_ADMIN, MOSQUE_ADMIN, TEAM_ADMIN, MEMBER
+  mosqueId        String?
+  teamId          String?
+  isMinor         Boolean   @default(false)
+  guardianConsent Boolean   @default(false)
+  isActive        Boolean   @default(true)
+  avatarUrl       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  mosque          Mosque?   @relation(fields: [mosqueId], references: [id], onDelete: SetNull)
+  team            Team?     @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  
+  adminRequests   MosqueAdminRequest[] @relation("UserAdminRequests")
+  reviewedRequests MosqueAdminRequest[] @relation("ReviewedAdminRequests")
+  mosqueAdminRole MosqueAdmin[]
+  teamAdminRole   TeamAdmin[]
+  
+  attendanceRecords AttendanceRecord[] @relation("MemberAttendance")
+  recordedAttendances AttendanceRecord[] @relation("AdminRecordedAttendance")
+  auditLogs       AttendanceAuditLog[] @relation("UserAuditLogs")
+  
+  streak          Streak?
+  achievements    UserAchievement[]
+}
+
+model Mosque {
+  id                  String   @id @default(uuid())
+  name                String
+  subcity             String   // Bole, Kirkos, Arada, Addis Ketema, etc.
+  woreda              String?
+  address             String?
+  contactPerson       String?
+  phone               String?
+  email               String?
+  maxAdmins           Int      @default(5)
+  isActive            Boolean  @default(true)
+  attendanceCutoffTime String  @default("09:00") // HH:mm in EAT
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  users               User[]
+  admins              MosqueAdmin[]
+  adminRequests       MosqueAdminRequest[]
+  teams               Team[]
+  attendanceRecords   AttendanceRecord[]
+}
+
+model MosqueAdminRequest {
+  id           String    @id @default(uuid())
+  mosqueId     String
+  userId       String
+  status       String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  requestNotes String?
+  reviewedById String?
+  reviewNote   String?
+  createdAt    DateTime  @default(now())
+  reviewedAt   DateTime?
+
+  mosque       Mosque    @relation(fields: [mosqueId], references: [id], onDelete: Cascade)
+  user         User      @relation("UserAdminRequests", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy   User?     @relation("ReviewedAdminRequests", fields: [reviewedById], references: [id], onDelete: SetNull)
+}
+
+model MosqueAdmin {
+  id         String   @id @default(uuid())
+  mosqueId   String
+  userId     String
+  assignedAt DateTime @default(now())
+
+  mosque     Mosque   @relation(fields: [mosqueId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([mosqueId, userId])
+}
+
+model Team {
+  id          String   @id @default(uuid())
+  mosqueId    String
+  name        String
+  description String?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  mosque      Mosque   @relation(fields: [mosqueId], references: [id], onDelete: Cascade)
+  members     User[]   @relation("TeamMembers")
+  admins      TeamAdmin[]
+  attendances AttendanceRecord[]
+}
+
+model TeamAdmin {
+  id         String   @id @default(uuid())
+  teamId     String
+  userId     String
+  assignedAt DateTime @default(now())
+
+  team       Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+}
+
+model AttendanceRecord {
+  id           String   @id @default(uuid())
+  memberId     String
+  mosqueId     String
+  teamId       String?
+  campaignDate String   // Format: YYYY-MM-DD
+  status       String   // PRESENT, ABSENT
+  recordedById String
+  syncStatus   String   @default("SYNCED") // SYNCED, OFFLINE_SYNC
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  member       User     @relation("MemberAttendance", fields: [memberId], references: [id], onDelete: Cascade)
+  mosque       Mosque   @relation(fields: [mosqueId], references: [id], onDelete: Cascade)
+  team         Team?    @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  recordedBy   User     @relation("AdminRecordedAttendance", fields: [recordedById], references: [id], onDelete: Restrict)
+  auditLogs    AttendanceAuditLog[]
+
+  @@unique([memberId, campaignDate])
+  @@index([mosqueId, campaignDate])
+  @@index([teamId, campaignDate])
+}
+
+model AttendanceAuditLog {
+  id                 String   @id @default(uuid())
+  attendanceRecordId String
+  memberId           String
+  oldStatus          String?
+  newStatus          String
+  reason             String
+  changedById        String
+  changedAt          DateTime @default(now())
+
+  attendanceRecord   AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+  changedBy          User             @relation("UserAuditLogs", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([attendanceRecordId])
+  @@index([memberId])
+}
+
+model Streak {
+  id                 String    @id @default(uuid())
+  userId             String    @unique
+  currentStreak      Int       @default(0)
+  longestStreak      Int       @default(0)
+  lastAttendanceDate String?   // YYYY-MM-DD
+  totalDaysAttended  Int       @default(0)
+  totalDaysEligible  Int       @default(0)
+  updatedAt          DateTime  @updatedAt
+
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Achievement {
+  id            String   @id @default(uuid())
+  code          String   @unique // e.g. FIRST_FAJR, STREAK_7, STREAK_30
+  titleEn       String
+  titleAm       String
+  titleOm       String
+  descriptionEn String
+  descriptionAm String
+  descriptionOm String
+  category      String   // PERSONAL, TEAM, MOSQUE
+  threshold     Int      // e.g. 7 for 7 days
+  iconName      String   // e.g. "Flame", "Award", "Moon", "Shield"
+  badgeColor    String   // Hex code e.g. "#D5AA55"
+  createdAt     DateTime @default(now())
+
+  userAchievements UserAchievement[]
+}
+
+model UserAchievement {
+  id            String      @id @default(uuid())
+  userId        String
+  achievementId String
+  progress      Int         @default(0)
+  unlockedAt    DateTime?
+  createdAt     DateTime    @default(now())
+
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+}
+
+model CampaignSetting {
+  key         String   @id
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}
